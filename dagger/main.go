@@ -63,10 +63,7 @@ func (m *Pipeline) Train(
 	// +ignore=[".git", ".venv", "dagger", "notebooks", "data/images/raw", "data/test/*.jpg", "artifacts", "mlflow-state", "models", "**/__pycache__", "**/.pytest_cache"]
 	source *dagger.Directory,
 ) *dagger.Directory {
-	return pythonEnv(source).
-		// .git is not copied in, so tell DVC not to look for a git repository
-		WithNewFile(".dvc/config.local", "[core]\n    no_scm = true\n").
-		WithExec([]string{"dvc", "pull"}).
+	return withData(pythonEnv(source)).
 		WithExec([]string{"python", "-m", "src.training.data"}).
 		WithExec([]string{"python", "-m", "src.training.run"}).
 		WithExec([]string{"python", "-m", "src.deployment.run"}).
@@ -91,4 +88,12 @@ func pythonEnv(source *dagger.Directory) *dagger.Container {
 			"-r", "requirements.txt",
 		}).
 		WithDirectory(".", source)
+}
+
+// withData pulls the metadata CSVs tracked with DVC.
+func withData(ctr *dagger.Container) *dagger.Container {
+	return ctr.
+		// .git is not copied in, so tell DVC not to look for a git repository
+		WithNewFile(".dvc/config.local", "[core]\n    no_scm = true\n").
+		WithExec([]string{"dvc", "pull"})
 }
