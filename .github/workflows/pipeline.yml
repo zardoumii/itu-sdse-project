@@ -100,3 +100,41 @@ jobs:
             --tag ${{ github.sha }}
             --username ${{ github.actor }}
             --token env:GITHUB_TOKEN
+
+  deploy:
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # lets the job request an OIDC token for Azure
+    steps:
+      - uses: actions/checkout@v7
+
+      # Azure trusts tokens GitHub issues for pushes to main (federated
+      # credential on the service principal), so no Azure password is stored
+      - name: Get an OIDC token for Azure
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const token = await core.getIDToken('api://AzureADTokenExchange')
+            core.setSecret(token)
+            core.exportVariable('AZURE_FEDERATED_TOKEN', token)
+
+      - name: Deploy to Azure Container Apps
+        uses: dagger/dagger-for-github@v8.4.1
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        with:
+          version: "0.21.12"
+          verb: call
+          args: >-
+            deploy
+            --owner ${{ github.repository_owner }}
+            --tag ${{ github.sha }}
+            --client-id env:AZURE_CLIENT_ID
+            --tenant-id env:AZURE_TENANT_ID
+            --subscription-id env:AZURE_SUBSCRIPTION_ID
+            --federated-token env:AZURE_FEDERATED_TOKEN
