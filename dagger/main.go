@@ -7,6 +7,9 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"strings"
+
 	"dagger/pipeline/internal/dagger"
 )
 
@@ -88,6 +91,53 @@ func (m *Pipeline) Validate(
 		WithDirectory("models/model", model).
 		WithExec([]string{"python", "-m", "src.validation.validate"}).
 		CombinedOutput(ctx)
+}
+
+// Build builds the model-serving image from docker/Dockerfile.model-serve
+// with the exported model baked in.
+//
+// The build context holds only what the Dockerfile copies, so nothing else
+// from the repository ends up in the image.
+func (m *Pipeline) Build(
+	// Exported model, e.g. the output of train
+	model *dagger.Directory,
+	// Project root
+	// +defaultPath="/"
+	// +ignore=["*", "!docker/Dockerfile.model-serve", "!requirements-serving.txt", "!src", "**/__pycache__"]
+	source *dagger.Directory,
+) *dagger.Container {
+	return source.
+		WithDirectory("models/model", model).
+		DockerBuild(dagger.DirectoryDockerBuildOpts{
+			Dockerfile: "docker/Dockerfile.model-serve",
+		})
+}
+
+// Publish builds the model-serving image and pushes it to GitHub Container
+// Registry as ghcr.io/<owner>/model-serve:<tag>. Returns the image reference
+// with its digest.
+func (m *Pipeline) Publish(
+	ctx context.Context,
+	// Exported model, e.g. the output of train
+	model *dagger.Directory,
+	// GitHub user or organisation that owns the image
+	owner string,
+	// Image tag, e.g. the commit SHA
+	tag string,
+	// User to log in to ghcr.io with
+	username string,
+	// Token with permission to write packages
+	token *dagger.Secret,
+	// Project root
+	// +defaultPath="/"
+	// +ignore=["*", "!docker/Dockerfile.model-serve", "!requirements-serving.txt", "!src", "**/__pycache__"]
+	source *dagger.Directory,
+) (string, error) {
+	// Image names on ghcr.io must be lowercase
+	ref := fmt.Sprintf("ghcr.io/%s/model-serve:%s", strings.ToLower(owner), tag)
+	return m.Build(model, source).
+		WithRegistryAuth("ghcr.io", username, token).
+		Publish(ctx, ref)
 }
 
 // pythonEnv returns a Python container with requirements.txt installed and

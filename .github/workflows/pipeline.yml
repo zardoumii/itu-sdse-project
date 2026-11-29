@@ -68,3 +68,35 @@ jobs:
           version: "0.21.12"
           verb: call
           args: validate --model models/model
+
+  publish:
+    needs: validate
+    # Only images built from main are pushed
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the model artifact
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: model
+          path: models/model
+
+      - name: Build and push the model-serving image
+        uses: dagger/dagger-for-github@v8.4.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          version: "0.21.12"
+          verb: call
+          args: >-
+            publish
+            --model models/model
+            --owner ${{ github.repository_owner }}
+            --tag ${{ github.sha }}
+            --username ${{ github.actor }}
+            --token env:GITHUB_TOKEN
