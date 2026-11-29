@@ -70,6 +70,26 @@ func (m *Pipeline) Train(
 		Directory("models/model")
 }
 
+// Validate checks that an exported model classifies the held-out test images.
+//
+// Loads the model the way the serving container does and fails unless it
+// returns one valid prediction and confidence per image. Accuracy is logged,
+// not checked.
+func (m *Pipeline) Validate(
+	ctx context.Context,
+	// Exported model, e.g. the output of train
+	model *dagger.Directory,
+	// Project root
+	// +defaultPath="/"
+	// +ignore=[".git", ".venv", "dagger", "notebooks", "data/images/raw", "data/test/*.jpg", "artifacts", "mlflow-state", "models", "**/__pycache__", "**/.pytest_cache"]
+	source *dagger.Directory,
+) (string, error) {
+	return withData(pythonEnv(source)).
+		WithDirectory("models/model", model).
+		WithExec([]string{"python", "-m", "src.validation.validate"}).
+		CombinedOutput(ctx)
+}
+
 // pythonEnv returns a Python container with requirements.txt installed and
 // the project source at /app.
 //
