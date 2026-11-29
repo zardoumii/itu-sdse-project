@@ -63,14 +63,31 @@ func (m *Pipeline) Train(
 	// +ignore=[".git", ".venv", "dagger", "notebooks", "data/images/raw", "data/test/*.jpg", "artifacts", "mlflow-state", "models", "**/__pycache__", "**/.pytest_cache"]
 	source *dagger.Directory,
 ) *dagger.Directory {
-	return pythonEnv(source).
-		// .git is not copied in, so tell DVC not to look for a git repository
-		WithNewFile(".dvc/config.local", "[core]\n    no_scm = true\n").
-		WithExec([]string{"dvc", "pull"}).
+	return withData(pythonEnv(source)).
 		WithExec([]string{"python", "-m", "src.training.data"}).
 		WithExec([]string{"python", "-m", "src.training.run"}).
 		WithExec([]string{"python", "-m", "src.deployment.run"}).
 		Directory("models/model")
+}
+
+// Validate checks that an exported model classifies the held-out test images.
+//
+// Loads the model the way the serving container does and fails unless it
+// returns one valid prediction and confidence per image. Accuracy is logged,
+// not checked.
+func (m *Pipeline) Validate(
+	ctx context.Context,
+	// Exported model, e.g. the output of train
+	model *dagger.Directory,
+	// Project root
+	// +defaultPath="/"
+	// +ignore=[".git", ".venv", "dagger", "notebooks", "data/images/raw", "data/test/*.jpg", "artifacts", "mlflow-state", "models", "**/__pycache__", "**/.pytest_cache"]
+	source *dagger.Directory,
+) (string, error) {
+	return withData(pythonEnv(source)).
+		WithDirectory("models/model", model).
+		WithExec([]string{"python", "-m", "src.validation.validate"}).
+		CombinedOutput(ctx)
 }
 
 // pythonEnv returns a Python container with requirements.txt installed and
@@ -91,4 +108,12 @@ func pythonEnv(source *dagger.Directory) *dagger.Container {
 			"-r", "requirements.txt",
 		}).
 		WithDirectory(".", source)
+}
+
+// withData pulls the metadata CSVs tracked with DVC.
+func withData(ctr *dagger.Container) *dagger.Container {
+	return ctr.
+		// .git is not copied in, so tell DVC not to look for a git repository
+		WithNewFile(".dvc/config.local", "[core]\n    no_scm = true\n").
+		WithExec([]string{"dvc", "pull"})
 }

@@ -32,7 +32,8 @@ The original task description is in the course repository:
 │   ├── common/            # code shared by training and deployment (MLflow setup)
 │   ├── training/          # training pipeline
 │   ├── deployment/        # model selection, promotion and export
-│   └── serving/           # inference service (/health, /invocations, /drift)
+│   ├── serving/           # inference service (/health, /invocations, /drift)
+│   └── validation/        # checks that an exported model works
 ├── tests/
 └── requirements.txt
 ```
@@ -96,6 +97,20 @@ Both folders are generated output and are not committed.
 ```bash
 .venv/bin/python -m pytest tests/training
 ```
+
+## Validation
+
+Checks that the exported model in `models/model` works: it is loaded the way
+the serving container loads it and sent the 10 held-out test images in
+`data/test` (downloaded if missing). It fails unless the model returns one
+valid prediction and confidence per image. Accuracy is logged, not checked.
+
+```bash
+.venv/bin/python -m src.validation.validate
+```
+
+In CI the `validate` job runs this on the `model` artifact uploaded by the
+`train` job.
 
 ## Serving
 
