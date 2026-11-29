@@ -3,10 +3,11 @@
 Group project for ITU BDS MLOps (Data Science in Production), 2026.
 
 A CNN classifies images of glass vials from a production line as clean or
-defective. We are turning the original monolithic notebooks
-(`notebooks/01_training.ipynb` and `notebooks/02_deployment.ipynb`) into a
-modular Python project, with a Dagger workflow (Go) run by GitHub Actions that
-trains the model and deploys it to DigitalOcean.
+defective. The original monolithic notebooks (`notebooks/01_training.ipynb`
+and `notebooks/02_deployment.ipynb`) are split into a modular Python project,
+with a Dagger workflow (Go) run by GitHub Actions that tests, trains and
+validates the model, and on `main` builds the serving image and deploys it to
+Azure Container Apps.
 
 The original task description is in the course repository:
 [lasselundstenjensen/itu-sdse-project](https://github.com/lasselundstenjensen/itu-sdse-project).
@@ -21,13 +22,15 @@ The original task description is in the course repository:
 
 ```text
 .
+├── .github/workflows/     # GitHub Actions workflow that runs the Dagger functions
+├── dagger/                # Dagger module (Go): test, train, validate, build, publish, deploy
 ├── data/                  # metadata csvs tracked with DVC; images are downloaded, not in git
 │   ├── images/
 │   └── test/
 ├── docker/                # Dockerfiles
 ├── docs/                  # architecture diagrams and dataset description
 ├── infra/azure/           # Azure Container Apps spec
-├── notebooks/             # original notebooks, being split into src/
+├── notebooks/             # original notebooks from the course
 ├── src/
 │   ├── common/            # code shared by training and deployment (MLflow setup)
 │   ├── training/          # training pipeline
@@ -36,6 +39,33 @@ The original task description is in the course repository:
 │   └── validation/        # checks that an exported model works
 ├── tests/
 └── requirements.txt
+```
+
+## Pipeline
+
+`.github/workflows/pipeline.yml` runs on every pull request and on every push
+to `main`. Each job calls one function of the Dagger module in `dagger/`:
+
+| Job | Dagger function | What it does | Runs on |
+| --- | --- | --- | --- |
+| `python-version` | `python-version` | prints the Python version of the pipeline image | PRs and `main` |
+| `test` | `test` | installs `requirements.txt` and runs pytest | PRs and `main` |
+| `train` | `train` | pulls the data, trains, promotes and exports the model, and uploads `models/model` as the `model` artifact | PRs and `main` |
+| `validate` | `validate` | downloads the `model` artifact and checks that it classifies the test images | PRs and `main` |
+| `publish` | `publish` | builds `docker/Dockerfile.model-serve` with the model and pushes `ghcr.io/<owner>/model-serve:<commit SHA>` | `main` only |
+| `deploy` | `deploy` | runs that image on Azure Container Apps using `infra/azure/app.yaml` | `main` only |
+
+`python-version`, `test`, `train` and `validate` must pass before a pull
+request can be merged.
+
+The same functions run locally with the [Dagger CLI](https://docs.dagger.io/install) (v0.21.12):
+
+```bash
+dagger functions                                   # list the functions
+dagger call test
+dagger call train export --path models/model
+dagger call validate --model models/model
+dagger call build --model models/model as-service --use-entrypoint up --ports 5001:5001
 ```
 
 ## Training
@@ -187,3 +217,35 @@ container, so it starts empty after every deploy.
 
 `tests/serving/test_sample_image.py` sends an image to the real model and is
 skipped when there is no exported model in `models/model`.
+
+## Deployment
+
+On every push to `main`, the `deploy` job runs the image built from that
+commit on Azure Container Apps (resource group `rg-mlops-itu`, environment
+`cae-mlops-itu`, Norway East). The app spec is `infra/azure/app.yaml`; the
+`deploy` function fills in its placeholders and creates the app on the first
+deploy and updates it after that.
+
+The job logs in to Azure without a stored password: GitHub issues an OIDC token
+for the run, and a federated credential on the service principal trusts tokens
+for pushes to `main` only. The service principal can only change the
+`rg-mlops-itu` resource group. The repository secrets `AZURE_CLIENT_ID`,
+`AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` say which service principal and
+subscription to use.
+
+The `model-serve` package on ghcr.io is public, so Azure can pull the image
+without credentials.
+
+Public URL:
+
+```text
+https://mlops-itu-ea-sports.orangebush-3d23e273.norwayeast.azurecontainerapps.io
+```
+
+To check the filled-in spec without deploying:
+
+```bash
+AZURE_SUBSCRIPTION_ID=<subscription id> dagger call deploy \
+  --owner <github owner> --tag <image tag> \
+  --subscription-id env:AZURE_SUBSCRIPTION_ID --dry-run
+```
