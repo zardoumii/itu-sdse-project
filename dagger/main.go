@@ -90,6 +90,26 @@ func (m *Pipeline) Validate(
 		CombinedOutput(ctx)
 }
 
+// Build builds the model-serving image from docker/Dockerfile.model-serve
+// with the exported model baked in.
+//
+// The build context holds only what the Dockerfile copies, so nothing else
+// from the repository ends up in the image.
+func (m *Pipeline) Build(
+	// Exported model, e.g. the output of train
+	model *dagger.Directory,
+	// Project root
+	// +defaultPath="/"
+	// +ignore=["*", "!docker/Dockerfile.model-serve", "!requirements-serving.txt", "!src", "**/__pycache__"]
+	source *dagger.Directory,
+) *dagger.Container {
+	return source.
+		WithDirectory("models/model", model).
+		DockerBuild(dagger.DirectoryDockerBuildOpts{
+			Dockerfile: "docker/Dockerfile.model-serve",
+		})
+}
+
 // pythonEnv returns a Python container with requirements.txt installed and
 // the project source at /app.
 //
