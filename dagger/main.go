@@ -51,6 +51,28 @@ exit "$status"
 		Stdout(ctx)
 }
 
+// Train trains the model and returns the exported production model
+// (models/model).
+//
+// Runs the same steps as locally: pull the metadata with DVC, download the
+// images, train, then select, promote and export the model. MLflow state
+// starts empty in every run, so the new model is always promoted.
+func (m *Pipeline) Train(
+	// Project root
+	// +defaultPath="/"
+	// +ignore=[".git", ".venv", "dagger", "notebooks", "data/images/raw", "data/test/*.jpg", "artifacts", "mlflow-state", "models", "**/__pycache__", "**/.pytest_cache"]
+	source *dagger.Directory,
+) *dagger.Directory {
+	return pythonEnv(source).
+		// .git is not copied in, so tell DVC not to look for a git repository
+		WithNewFile(".dvc/config.local", "[core]\n    no_scm = true\n").
+		WithExec([]string{"dvc", "pull"}).
+		WithExec([]string{"python", "-m", "src.training.data"}).
+		WithExec([]string{"python", "-m", "src.training.run"}).
+		WithExec([]string{"python", "-m", "src.deployment.run"}).
+		Directory("models/model")
+}
+
 // pythonEnv returns a Python container with requirements.txt installed and
 // the project source at /app.
 //
