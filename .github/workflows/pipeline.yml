@@ -42,3 +42,10 @@ jobs:
           version: "0.21.12"
           verb: call
           args: train export --path models/model
+
+      - name: Upload the model artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: model
+          path: models/model
+          if-no-files-found: error
