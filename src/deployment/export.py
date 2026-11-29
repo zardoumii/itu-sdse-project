@@ -43,9 +43,12 @@ def export_production_model(client: MlflowClient, export_dir: Path = EXPORT_DIR,
     print(f"Version info: {version_info}")
 
     try:
-        mlflow.artifacts.download_artifacts(run_id=mv.run_id, artifact_path=BASELINE_ARTIFACT, dst_path=str(export_dir))
-        shutil.move(export_dir / BASELINE_ARTIFACT, export_dir / "drift_baseline_stats.json")
-        shutil.rmtree(export_dir / "drift_detection")
+        # MLflow saves a single file straight into dst_path, without its
+        # drift_detection/ folder, so use the path it returns
+        downloaded = Path(mlflow.artifacts.download_artifacts(run_id=mv.run_id, artifact_path=BASELINE_ARTIFACT, dst_path=str(export_dir)))
+        target = export_dir / "drift_baseline_stats.json"
+        if downloaded.resolve() != target.resolve():
+            shutil.move(downloaded, target)
     except (MlflowException, OSError) as e:
         print(f"Warning: no drift baseline found for run {mv.run_id}, /drift will report no drift: {e}")
 
